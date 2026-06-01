@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
 import { AnalyzeRequest, AnalysisResult, Subject } from "@/types";
+import { normalizeFigureSpec } from "@/lib/math/normalizeFigureSpec";
+import { validateFigureSpec } from "@/lib/math/validateFigure";
+import { renderMathFigure, wrapTikzDocument } from "@/lib/math/renderMathFigure";
+import { renderMathFigureSVG } from "@/lib/math/renderSVG";
 
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -32,6 +36,7 @@ export async function POST(req: NextRequest) {
 2. 관련 단원의 핵심 개념 요약
 3. 유사 문제 ${problemCount}개 생성 (업로드 문제와 동일한 유형)
 4. 빈칸 채우기 문제 10개 생성 (핵심 개념 관련)
+5. 문제에 기하 도형이 포함된 경우 figureSpec 생성
 
 반드시 아래 JSON 형식으로만 응답하세요 (다른 텍스트 없이):
 {
@@ -44,7 +49,8 @@ export async function POST(req: NextRequest) {
       "number": 1,
       "question": "유사 문제 내용",
       "answer": "정답",
-      "explanation": "풀이 설명"
+      "explanation": "풀이 설명",
+      "figureSpec": null
     }
   ],
   "blankProblems": [
@@ -53,8 +59,19 @@ export async function POST(req: NextRequest) {
       "sentence": "빈칸이 포함된 문장 (빈칸은 ___로 표시)",
       "blank": "빈칸 정답"
     }
-  ]
-}`;
+  ],
+  "figureSpec": null
+}
+
+figureSpec 작성 규칙 (최상위 figureSpec과 각 similarProblem의 figureSpec 모두 동일하게 적용):
+- 기하 도형이 없으면 null
+- 2D: { "kind": "geometry2d", "figureType": "triangle"|"circle"|"quadrilateral",
+        "points": {"A": [x,y], ...}, "segments": [["A","B"], ...], "labels": ["A","B",...] }
+- 3D: { "kind": "solid3d", "solidType": "prism"|"cube"|"cuboid",
+        "base": {"type": "regular", "sides": 3, "edge": 숫자},
+        "width": 숫자, "depth": 숫자, "height": 숫자,
+        "labels": ["A","B",...],
+        "view": {"projection": "isometric", "hiddenLineStyle": "dashed"} }`;
 
     const response = await client.chat.completions.create({
       model: "gpt-4o",
@@ -76,7 +93,7 @@ export async function POST(req: NextRequest) {
           ],
         },
       ],
-      max_tokens: 4000,
+      max_tokens: 8000,
       temperature: 0.7,
     });
 
@@ -86,7 +103,51 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "AI 응답을 파싱할 수 없습니다." }, { status: 500 });
     }
 
-    const result: AnalysisResult = JSON.parse(jsonMatch[0]);
+    const parsed = JSON.parse(jsonMatch[0]);
+
+    // 원본 문제 도형 파이프라인
+    const normalized = normalizeFigureSpec(parsed.figureSpec ?? null, parsed.topic ?? "");
+    const validation = validateFigureSpec(normalized.figure);
+
+    let tikz: string | null = null;
+    let latex: string | null = null;
+    let svg: string | null = null;
+
+    if (normalized.figure && validation.ok) {
+      tikz = renderMathFigure(normalized.figure);
+      latex = wrapTikzDocument(tikz);
+      svg = renderMathFigureSVG(normalized.figure);
+    }
+
+    // 유사 문제 도형 파이프라인: 각 문제마다 normalize → validate → render
+    const similarProblems = (parsed.similarProblems ?? []).map(
+      (problem: { question?: string; figureSpec?: unknown;[key: string]: unknown }) => {
+        const pNorm = normalizeFigureSpec(problem.figureSpec ?? null, problem.question ?? "");
+        const pValid = validateFigureSpec(pNorm.figure);
+
+        let pSvg: string | null = null;
+        let pTikz: string | null = null;
+
+        if (pNorm.figure && pValid.ok) {
+          pTikz = renderMathFigure(pNorm.figure);
+          pSvg = renderMathFigureSVG(pNorm.figure);
+        }
+
+        return { ...problem, figureSpec: pNorm.figure, svg: pSvg, tikz: pTikz };
+      }
+    );
+
+    const result: AnalysisResult = {
+      ...parsed,
+      similarProblems,
+      figureSpec: normalized.figure,
+      tikz,
+      latex,
+      svg,
+      figureWarnings: [...normalized.warnings, ...validation.warnings],
+      figureErrors: validation.errors,
+    };
+
     return NextResponse.json(result);
   } catch (error) {
     console.error("분석 오류:", error);

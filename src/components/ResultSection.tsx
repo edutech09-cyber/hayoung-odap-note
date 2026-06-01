@@ -1,6 +1,7 @@
 "use client";
 
 import { AnalysisResult } from "@/types";
+import MathFigureCard from "@/components/MathFigureCard";
 
 interface ResultSectionProps {
   result: AnalysisResult;
@@ -21,6 +22,16 @@ const K = {
 export default function ResultSection({ result }: ResultSectionProps) {
   return (
     <div className="space-y-6 mt-8">
+      {/* 도형 SVG */}
+      {result.svg && (
+        <MathFigureCard
+          svg={result.svg}
+          tikz={result.tikz}
+          warnings={result.figureWarnings}
+          errors={result.figureErrors}
+        />
+      )}
+
       {/* 주제 및 개념 요약 */}
       <div className="rounded-3xl p-6 shadow-md border-2" style={{ backgroundColor: K.card, borderColor: K.border }}>
         <h2 className="text-xl font-bold mb-1" style={{ color: K.accent }}>분석된 주제</h2>
@@ -60,6 +71,16 @@ export default function ResultSection({ result }: ResultSectionProps) {
                 </span>
                 {problem.question}
               </p>
+
+              {/* 유사 문제 도형 */}
+              {problem.svg && (
+                <div
+                  className="flex justify-center rounded-xl p-3 my-2"
+                  style={{ backgroundColor: K.card, border: `1px solid ${K.itemBorder}` }}
+                  dangerouslySetInnerHTML={{ __html: problem.svg }}
+                />
+              )}
+
               <details className="mt-2">
                 <summary className="cursor-pointer font-medium text-sm" style={{ color: K.textMuted }}>
                   💡 정답 및 풀이 보기

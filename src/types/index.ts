@@ -5,6 +5,9 @@ export interface GeneratedProblem {
   question: string;
   answer: string;
   explanation?: string;
+  figureSpec?: unknown;
+  svg?: string | null;
+  tikz?: string | null;
 }
 
 export interface BlankProblem {
@@ -20,6 +23,12 @@ export interface AnalysisResult {
   keyPoints: string[];
   similarProblems: GeneratedProblem[];
   blankProblems: BlankProblem[];
+  figureSpec?: unknown;
+  tikz?: string | null;
+  latex?: string | null;
+  svg?: string | null;
+  figureWarnings?: string[];
+  figureErrors?: string[];
 }
 
 export interface AnalyzeRequest {
